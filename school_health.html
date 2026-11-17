@@ -213,11 +213,14 @@ body.only-mode button:has(.fa-trash),body.only-mode button:has(.fa-trash-can),bo
                             </div>
                         </div>
 
+                        <!-- CUMULATIVE HINT -->
+                        <div id="vax-cum-hint" class="p-2 rounded-lg bg-indigo-50 border border-indigo-100 text-[10px] font-bold text-indigo-800 leading-snug"></div>
+
                         <!-- SLIDE 27, 28: aTd MONTHLY FIELDS -->
                         <div class="p-2.5 bg-blue-50/40 border border-blue-100 rounded-lg grid grid-cols-2 gap-2">
                             <p class="col-span-2 text-[9px] font-black text-blue-800 uppercase tracking-wider">Slide 27, 28: aTd Grade 07 Metrics</p>
                             <div><label class="font-medium block text-slate-600">Grade 7 Total</label><input type="number" id="inp-atd-students" class="w-full p-1 border rounded bg-white font-bold"></div>
-                            <div><label class="font-medium block text-blue-600">aTd Given (Gr. 7)</label><input type="number" id="inp-atd-given" class="w-full p-1 border rounded bg-white font-bold"></div>
+                            <div><label class="font-medium block text-blue-600">aTd Given (Gr. 7) – this month</label><input type="number" id="inp-atd-given" class="w-full p-1 border rounded bg-white font-bold"></div>
                             <div class="col-span-2"><label class="font-medium block text-slate-500">aTd Given (Other Grades)</label><input type="number" id="inp-atd-other" class="w-full p-1 border rounded bg-white"></div>
                         </div>
 
@@ -225,8 +228,8 @@ body.only-mode button:has(.fa-trash),body.only-mode button:has(.fa-trash-can),bo
                         <div class="p-2.5 bg-purple-50/40 border border-purple-100 rounded-lg grid grid-cols-2 gap-2">
                             <p class="col-span-2 text-[9px] font-black text-purple-800 uppercase tracking-wider">Slide 29, 30: HPV Grade 06 Female Metrics</p>
                             <div class="col-span-2"><label class="font-medium block text-slate-600">Grade 6 Female Total</label><input type="number" id="inp-hpv-students" class="w-full p-1 border rounded bg-white font-bold"></div>
-                            <div><label class="font-medium block text-purple-600">HPV Dose 1 Given</label><input type="number" id="inp-hpv-d1" class="w-full p-1 border rounded bg-white font-bold"></div>
-                            <div><label class="font-medium block text-purple-600">HPV Dose 2 Given</label><input type="number" id="inp-hpv-d2" class="w-full p-1 border rounded bg-white font-bold"></div>
+                            <div><label class="font-medium block text-purple-600">HPV Dose 1 – this month</label><input type="number" id="inp-hpv-d1" class="w-full p-1 border rounded bg-white font-bold"></div>
+                            <div><label class="font-medium block text-fuchsia-600">HPV Dose 2 – this month</label><input type="number" id="inp-hpv-d2" class="w-full p-1 border rounded bg-white font-bold"></div>
                         </div>
 
                         <!-- SLIDE 31: HEALTH PROMOTION PROGRAMMES -->
@@ -293,9 +296,9 @@ body.only-mode button:has(.fa-trash),body.only-mode button:has(.fa-trash-can),bo
 
                 <!-- BOARD 02: HISTORICAL VACCINATION TRACKER TABLE (FIXED ALIGNMENT) -->
                 <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3">
-                    <h4 class="text-xs font-black text-slate-700 uppercase tracking-tight">Division Immunization Coverage – School-wise Yearly Progress <span id="vax-year-label" class="ml-1 text-indigo-600"></span></h4>
+                    <h4 class="text-xs font-black text-slate-700 uppercase tracking-tight">Division Immunization Coverage – School-wise Cumulative Progress <span id="vax-year-label" class="ml-1 text-indigo-600"></span></h4>
                     <div class="overflow-x-auto border rounded-lg shadow-inner max-h-56 custom-scrollbar">
-                        <table class="w-full text-[11px] text-center border-collapse min-w-[650px]">
+                        <table class="w-full text-[11px] text-center border-collapse min-w-[820px]">
                             <thead class="bg-slate-50 text-slate-600 font-bold border-b sticky top-0 z-10 shadow-sm">
                                 <tr>
                                     <th class="p-2 border-r text-left pl-3">School</th>
@@ -304,7 +307,9 @@ body.only-mode button:has(.fa-trash),body.only-mode button:has(.fa-trash-can),bo
                                     <th class="p-2 border-r text-blue-700">aTd Coverage %</th>
                                     <th class="p-2 border-r">Total Grade 6Fs</th>
                                     <th class="p-2 border-r text-purple-600">HPV Dose 1 Given</th>
-                                    <th class="p-2 text-purple-700">HPV D1 Coverage %</th>
+                                    <th class="p-2 border-r text-purple-700">HPV D1 Coverage %</th>
+                                    <th class="p-2 border-r text-fuchsia-600">HPV Dose 2 Given</th>
+                                    <th class="p-2 text-fuchsia-700">HPV D2 Coverage %</th>
                                 </tr>
                             </thead>
                             <tbody id="tbody-vaccination-timeline" class="divide-y divide-slate-100 bg-white font-semibold text-slate-700">
@@ -400,6 +405,53 @@ body.only-mode button:has(.fa-trash),body.only-mode button:has(.fa-trash-can),bo
         let chartVaxInstance = null;
         let chartDefectInstance = null;
         let chartAnnualHPInstance = null;
+
+
+        /* ===== CARRY-FORWARD / CUMULATIVE ENGINE =====
+           - SMI status: once a school is "Complete" in any month, it stays Complete for the rest of that year.
+           - Defect counts (found / corrected): the latest month that has defect figures continues onward.
+           - Vaccine doses (aTd, HPV D1, HPV D2): each month's entry = doses given THAT month; they are added up cumulatively.
+           - Student totals (Grade 7 / Grade 6 F): the latest known total continues (never added together). */
+        const DEF_KEYS = ['def_heart','corr_heart','def_vis','corr_vis','def_hear','corr_hear','def_dent','corr_dent'];
+
+        function ensureYearShape() {
+            if (!Array.isArray(currentYearData)) {
+                const arr = Array.from({length: 12}, () => ({}));
+                if (currentYearData && typeof currentYearData === 'object') {
+                    Object.keys(currentYearData).forEach(k => { const i = parseInt(k); if (i >= 0 && i < 12) arr[i] = currentYearData[k] || {}; });
+                }
+                currentYearData = arr;
+            }
+            for (let i = 0; i < 12; i++) { if (!currentYearData[i]) currentYearData[i] = {}; }
+        }
+
+        function carryFor(school, upToIdx) {
+            const out = { smi_status: "Not Complete yet", atd_students: 0, hpv_students: 0, atd_given: 0, atd_other: 0, hpv_d1: 0, hpv_d2: 0,
+                          def_heart: 0, corr_heart: 0, def_vis: 0, corr_vis: 0, def_hear: 0, corr_hear: 0, def_dent: 0, corr_dent: 0 };
+            let gotAtd = false, gotHpv = false, gotDef = false;
+            for (let m = Math.min(upToIdx, 11); m >= 0; m--) {
+                const r = currentYearData && currentYearData[m] && currentYearData[m][school];
+                if (!r) continue;
+                if (r.smi_status === "Complete") out.smi_status = "Complete";
+                out.atd_given += r.atd_given || 0;
+                out.atd_other += r.atd_other || 0;
+                out.hpv_d1 += r.hpv_d1 || 0;
+                out.hpv_d2 += r.hpv_d2 || 0;
+                if (!gotAtd && (r.atd_students || 0) > 0) { out.atd_students = r.atd_students; gotAtd = true; }
+                if (!gotHpv && (r.hpv_students || 0) > 0) { out.hpv_students = r.hpv_students; gotHpv = true; }
+                if (!gotDef && DEF_KEYS.some(k => (r[k] || 0) > 0)) { DEF_KEYS.forEach(k => out[k] = r[k] || 0); gotDef = true; }
+            }
+            return out;
+        }
+
+        /* cumulative figures capped at the class total (for tables / charts) */
+        function cumulativeCapped(school, upToIdx) {
+            const c = carryFor(school, upToIdx);
+            c.atd_given = Math.min(c.atd_given, c.atd_students);
+            c.hpv_d1 = Math.min(c.hpv_d1, c.hpv_students);
+            c.hpv_d2 = Math.min(c.hpv_d2, c.hpv_students);
+            return c;
+        }
 
         function registerNewSchool() {
             const input = document.getElementById('inp-new-school');
@@ -503,34 +555,41 @@ body.only-mode button:has(.fa-trash),body.only-mode button:has(.fa-trash-can),bo
             const activeSchool = document.getElementById('sel-target-school').value;
 
             if(!activeSchool) return;
+            ensureYearShape();
 
-            if(!currentYearData[monthIdx]) currentYearData[monthIdx] = {};
-            if(!currentYearData[monthIdx][activeSchool]) {
-                currentYearData[monthIdx][activeSchool] = generateCleanSchoolObject();
+            const saved = currentYearData[monthIdx][activeSchool];      // may be undefined (month not entered yet)
+            const prev = carryFor(activeSchool, monthIdx - 1);           // everything carried from earlier months
+            const blank = generateCleanSchoolObject();
+            const rec = saved || blank;
+            const hasOwnDef = DEF_KEYS.some(k => (rec[k] || 0) > 0);
+
+            document.getElementById('inp-smi-status').value = (rec.smi_status === "Complete" || prev.smi_status === "Complete") ? "Complete" : "Not Complete yet";
+            document.getElementById('inp-atd-students').value = rec.atd_students || prev.atd_students;
+            document.getElementById('inp-atd-given').value = rec.atd_given || 0;
+            document.getElementById('inp-atd-other').value = rec.atd_other || 0;
+            document.getElementById('inp-hpv-students').value = rec.hpv_students || prev.hpv_students;
+            document.getElementById('inp-hpv-d1').value = rec.hpv_d1 || 0;
+            document.getElementById('inp-hpv-d2').value = rec.hpv_d2 || 0;
+            document.getElementById('inp-hp-repro').value = rec.hp_repro || 0;
+            document.getElementById('inp-hp-skills').value = rec.hp_skills || 0;
+            document.getElementById('inp-hp-ncd').value = rec.hp_ncd || 0;
+            document.getElementById('inp-hp-nutr').value = rec.hp_nutr || 0;
+
+            const dsrc = hasOwnDef ? rec : prev;
+            document.getElementById('inp-def-heart').value = dsrc.def_heart || 0;
+            document.getElementById('inp-corr-heart').value = dsrc.corr_heart || 0;
+            document.getElementById('inp-def-vis').value = dsrc.def_vis || 0;
+            document.getElementById('inp-corr-vis').value = dsrc.corr_vis || 0;
+            document.getElementById('inp-def-hear').value = dsrc.def_hear || 0;
+            document.getElementById('inp-corr-hear').value = dsrc.corr_hear || 0;
+            document.getElementById('inp-def-dent').value = dsrc.def_dent || 0;
+            document.getElementById('inp-corr-dent').value = dsrc.corr_dent || 0;
+
+            const hint = document.getElementById('vax-cum-hint');
+            if (hint) {
+                hint.innerHTML = `📈 Cumulative given in earlier months (${year}): aTd <b>${prev.atd_given}</b> · HPV D1 <b>${prev.hpv_d1}</b> · HPV D2 <b>${prev.hpv_d2}</b><br>` +
+                                 `Enter only the doses given <b>this month</b> – totals are added up automatically. SMI "Complete" and defect figures continue through the year.`;
             }
-
-            const schoolData = currentYearData[monthIdx][activeSchool];
-
-            document.getElementById('inp-smi-status').value = schoolData.smi_status;
-            document.getElementById('inp-atd-students').value = schoolData.atd_students;
-            document.getElementById('inp-atd-given').value = schoolData.atd_given;
-            document.getElementById('inp-atd-other').value = schoolData.atd_other;
-            document.getElementById('inp-hpv-students').value = schoolData.hpv_students;
-            document.getElementById('inp-hpv-d1').value = schoolData.hpv_d1;
-            document.getElementById('inp-hpv-d2').value = schoolData.hpv_d2;
-            document.getElementById('inp-hp-repro').value = schoolData.hp_repro;
-            document.getElementById('inp-hp-skills').value = schoolData.hp_skills;
-            document.getElementById('inp-hp-ncd').value = schoolData.hp_ncd;
-            document.getElementById('inp-hp-nutr').value = schoolData.hp_nutr;
-            
-            document.getElementById('inp-def-heart').value = schoolData.def_heart || 0;
-            document.getElementById('inp-corr-heart').value = schoolData.corr_heart || 0;
-            document.getElementById('inp-def-vis').value = schoolData.def_vis || 0;
-            document.getElementById('inp-corr-vis').value = schoolData.corr_vis || 0;
-            document.getElementById('inp-def-hear').value = schoolData.def_hear || 0;
-            document.getElementById('inp-corr-hear').value = schoolData.corr_hear || 0;
-            document.getElementById('inp-def-dent').value = schoolData.def_dent || 0;
-            document.getElementById('inp-corr-dent').value = schoolData.corr_dent || 0;
 
             renderMasterSchoolsDataGridTable(year, monthIdx);
             renderVaccinationTimelineTable();
@@ -543,7 +602,7 @@ body.only-mode button:has(.fa-trash),body.only-mode button:has(.fa-trash-can),bo
             let totalHearDef = 0, totalHearCorr = 0;
 
             registeredSchools.forEach(school => {
-                let rec = (currentYearData[monthIdx] && currentYearData[monthIdx][school]) ? currentYearData[monthIdx][school] : generateCleanSchoolObject();
+                let rec = carryFor(school, monthIdx);   // status + defects continue from earlier months
                 let statusColor = rec.smi_status === "Complete" ? "text-emerald-600 bg-emerald-50/50 px-2 py-0.5 rounded" : "text-amber-600 bg-amber-50/50 px-2 py-0.5 rounded";
 
                 tbodyHtml += `
@@ -564,42 +623,39 @@ body.only-mode button:has(.fa-trash),body.only-mode button:has(.fa-trash-can),bo
             });
 
             document.getElementById('tbody-smi-matrix').innerHTML = tbodyHtml;
+            const ctxLbl = document.getElementById('lbl-context');
+            if (ctxLbl) ctxLbl.textContent = MONTH_NAMES[monthIdx] + ' ' + year;
             updateVisualGraphsCharts(totalHeartDef, totalHeartCorr, totalVisDef, totalVisCorr, totalHearDef, totalHearCorr, year, monthIdx);
         }
 
         function renderVaccinationTimelineTable() {
-            /* One row per registered school (grows automatically when a school is added) + division total.
-               Yearly progress = latest figures of the year (never summed across months). */
+            /* Cumulative progress up to the selected month: doses given each month are added up,
+               class totals (Grade 7 / Grade 6 F) are the latest known figure. */
             const yearSel = document.getElementById('sel-year');
+            const monthIdx = parseInt(document.getElementById('sel-month').value) || 0;
             const yl = document.getElementById('vax-year-label');
-            if (yl && yearSel) yl.textContent = '(' + yearSel.value + ')';
+            if (yl && yearSel) yl.textContent = '(' + yearSel.value + ' · cumulative up to ' + MONTH_NAMES[monthIdx] + ')';
 
             const pct = (g, t) => t > 0 ? Math.round((g / t) * 100) : 0;
             let rowsHtml = '';
-            let tAtdStud = 0, tAtdGiven = 0, tHpvStud = 0, tHpvD1 = 0;
+            let tAtdStud = 0, tAtdGiven = 0, tHpvStud = 0, tHpvD1 = 0, tHpvD2 = 0;
 
             registeredSchools.forEach(school => {
-                let atdStud = 0, atdGiven = 0, hpvStud = 0, hpvD1 = 0;
-                /* Use the LATEST month that has figures for this school (entries are progress-to-date,
-                   so they must never be added together). Target = students of that record. */
-                let gotAtd = false, gotHpv = false;
-                for (let m = 11; m >= 0 && !(gotAtd && gotHpv); m--) {
-                    const r = currentYearData && currentYearData[m] && currentYearData[m][school];
-                    if (!r) continue;
-                    if (!gotAtd && (r.atd_students || 0) > 0) { atdStud = r.atd_students; atdGiven = Math.min(r.atd_given || 0, atdStud); gotAtd = true; }
-                    if (!gotHpv && (r.hpv_students || 0) > 0) { hpvStud = r.hpv_students; hpvD1 = Math.min(r.hpv_d1 || 0, hpvStud); gotHpv = true; }
-                }
-                tAtdStud += atdStud; tAtdGiven += atdGiven; tHpvStud += hpvStud; tHpvD1 += hpvD1;
+                const c = cumulativeCapped(school, monthIdx);
+                tAtdStud += c.atd_students; tAtdGiven += c.atd_given;
+                tHpvStud += c.hpv_students; tHpvD1 += c.hpv_d1; tHpvD2 += c.hpv_d2;
 
                 rowsHtml += `
                 <tr class="bg-white font-semibold text-center hover:bg-slate-50/40 text-xs text-slate-800">
                     <td class="p-2 text-left pl-3 font-bold border-r text-slate-900 bg-slate-50/50">${school}</td>
-                    <td class="p-2 border-r text-slate-400 font-medium">${atdStud}</td>
-                    <td class="p-2 border-r text-blue-600 font-bold">${atdGiven}</td>
-                    <td class="p-2 border-r text-blue-700 text-sm font-black bg-blue-50/20">${pct(atdGiven, atdStud)}%</td>
-                    <td class="p-2 border-r text-slate-400 font-medium">${hpvStud}</td>
-                    <td class="p-2 border-r text-purple-600 font-bold">${hpvD1}</td>
-                    <td class="p-2 text-purple-700 text-sm font-black bg-purple-50/20">${pct(hpvD1, hpvStud)}%</td>
+                    <td class="p-2 border-r text-slate-400 font-medium">${c.atd_students}</td>
+                    <td class="p-2 border-r text-blue-600 font-bold">${c.atd_given}</td>
+                    <td class="p-2 border-r text-blue-700 text-sm font-black bg-blue-50/20">${pct(c.atd_given, c.atd_students)}%</td>
+                    <td class="p-2 border-r text-slate-400 font-medium">${c.hpv_students}</td>
+                    <td class="p-2 border-r text-purple-600 font-bold">${c.hpv_d1}</td>
+                    <td class="p-2 border-r text-purple-700 text-sm font-black bg-purple-50/20">${pct(c.hpv_d1, c.hpv_students)}%</td>
+                    <td class="p-2 border-r text-fuchsia-600 font-bold">${c.hpv_d2}</td>
+                    <td class="p-2 text-fuchsia-700 text-sm font-black bg-fuchsia-50/20">${pct(c.hpv_d2, c.hpv_students)}%</td>
                 </tr>`;
             });
 
@@ -612,10 +668,12 @@ body.only-mode button:has(.fa-trash),body.only-mode button:has(.fa-trash-can),bo
                     <td class="p-2 border-r text-blue-800 text-sm">${pct(tAtdGiven, tAtdStud)}%</td>
                     <td class="p-2 border-r">${tHpvStud}</td>
                     <td class="p-2 border-r text-purple-700">${tHpvD1}</td>
-                    <td class="p-2 text-purple-800 text-sm">${pct(tHpvD1, tHpvStud)}%</td>
+                    <td class="p-2 border-r text-purple-800 text-sm">${pct(tHpvD1, tHpvStud)}%</td>
+                    <td class="p-2 border-r text-fuchsia-700">${tHpvD2}</td>
+                    <td class="p-2 text-fuchsia-800 text-sm">${pct(tHpvD2, tHpvStud)}%</td>
                 </tr>`;
             } else {
-                rowsHtml = '<tr><td colspan="7" class="p-4 text-slate-400 italic font-medium">No schools registered.</td></tr>';
+                rowsHtml = '<tr><td colspan="9" class="p-4 text-slate-400 italic font-medium">No schools registered.</td></tr>';
             }
 
             document.getElementById('tbody-vaccination-timeline').innerHTML = rowsHtml;
@@ -625,24 +683,22 @@ body.only-mode button:has(.fa-trash),body.only-mode button:has(.fa-trash-can),bo
             const ctx1 = document.getElementById('chartLocalVaxRates').getContext('2d');
             if(chartVaxInstance) chartVaxInstance.destroy();
 
-            let totAtdStud = 0, totAtdGiv = 0, totHpvStud = 0, totHpvD1Giv = 0;
-            if (currentYearData[monthIdx]) {
-                registeredSchools.forEach(s => {
-                    if(currentYearData[monthIdx][s]) {
-                        totAtdStud += currentYearData[monthIdx][s].atd_students || 0; totAtdGiv += currentYearData[monthIdx][s].atd_given || 0;
-                        totHpvStud += currentYearData[monthIdx][s].hpv_students || 0; totHpvD1Giv += currentYearData[monthIdx][s].hpv_d1 || 0;
-                    }
-                });
-            }
+            let totAtdStud = 0, totAtdGiv = 0, totHpvStud = 0, totHpvD1Giv = 0, totHpvD2Giv = 0;
+            registeredSchools.forEach(s => {
+                const c = cumulativeCapped(s, monthIdx);
+                totAtdStud += c.atd_students; totAtdGiv += c.atd_given;
+                totHpvStud += c.hpv_students; totHpvD1Giv += c.hpv_d1; totHpvD2Giv += c.hpv_d2;
+            });
 
             let netAtdRate = totAtdStud > 0 ? Math.round((totAtdGiv / totAtdStud) * 100) : 0;
             let netHpvRate = totHpvStud > 0 ? Math.round((totHpvD1Giv / totHpvStud) * 100) : 0;
+            let netHpv2Rate = totHpvStud > 0 ? Math.round((totHpvD2Giv / totHpvStud) * 100) : 0;
 
             chartVaxInstance = new Chart(ctx1, {
                 type: 'doughnut',
                 data: {
-                    labels: ['aTd Grade 7 Coverage (%)', 'HPV Grade 6 F-Coverage (%)'],
-                    datasets: [{ data: [netAtdRate, netHpvRate], backgroundColor: ['#2563eb', '#7c3aed'], borderWidth: 1 }]
+                    labels: ['aTd Grade 7 Coverage (%)', 'HPV D1 Grade 6 F (%)', 'HPV D2 Grade 6 F (%)'],
+                    datasets: [{ data: [netAtdRate, netHpvRate, netHpv2Rate], backgroundColor: ['#2563eb', '#7c3aed', '#c026d3'], borderWidth: 1 }]
                 },
                 options: { responsive: true, maintainAspectRatio: false, cutout: '70%', plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 9 } } } } }
             });
@@ -713,8 +769,15 @@ body.only-mode button:has(.fa-trash),body.only-mode button:has(.fa-trash-can),bo
                 alert("⚠️ Validation Deficit: Corrected defect components cannot logically exceed diagnosed defect discoveries.");
                 return;
             }
-            if(atdGiv > atdStud || hpvD1 > hpvStud) {
-                alert("⚠️ Validation Deficit: Injections administered cannot exceed the target student batch volume.");
+            const hpvD2 = parseInt(document.getElementById('inp-hpv-d2').value) || 0;
+            ensureYearShape();
+            const before = carryFor(activeSchool, monthIdx - 1);
+            if(before.atd_given + atdGiv > atdStud || before.hpv_d1 + hpvD1 > hpvStud || before.hpv_d2 + hpvD2 > hpvStud) {
+                alert(`⚠️ Validation Deficit: cumulative doses cannot exceed the class total.\n\nEarlier months already total → aTd ${before.atd_given}, HPV D1 ${before.hpv_d1}, HPV D2 ${before.hpv_d2}.\nEnter only this month's doses (not the running total).`);
+                return;
+            }
+            if(before.hpv_d2 + hpvD2 > before.hpv_d1 + hpvD1) {
+                alert("⚠️ Validation Deficit: cumulative HPV Dose 2 cannot exceed cumulative HPV Dose 1.");
                 return;
             }
 
@@ -723,7 +786,7 @@ body.only-mode button:has(.fa-trash),body.only-mode button:has(.fa-trash-can),bo
                 atd_students: atdStud, atd_given: atdGiv,
                 atd_other: parseInt(document.getElementById('inp-atd-other').value) || 0,
                 hpv_students: hpvStud, hpv_d1: hpvD1,
-                hpv_d2: parseInt(document.getElementById('inp-hpv-d2').value) || 0,
+                hpv_d2: hpvD2,
                 hp_repro: parseInt(document.getElementById('inp-hp-repro').value) || 0,
                 hp_skills: parseInt(document.getElementById('inp-hp-skills').value) || 0,
                 hp_ncd: parseInt(document.getElementById('inp-hp-ncd').value) || 0,
