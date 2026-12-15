@@ -297,16 +297,37 @@ body.only-mode button:has(.fa-trash),body.only-mode button:has(.fa-trash-can),bo
         }
 
         const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-        
-        const localBaselineData = Array.from({length: 12}, (_, idx) => {
-            return idx === 3 ? {
-                activities: ["Conducted Special Integrated Dengue Source Elimination Campaign around Poththapitiya GN market circle area with community participation."],
-                images: ["", "", "", ""]
-            } : { activities: [], images: ["", "", "", ""] };
-        });
 
-        let currentYearData = [...localBaselineData];
+        function createBaselineData() {
+            return Array.from({length: 12}, (_, idx) => {
+                return idx === 3 ? {
+                    activities: ["Conducted Special Integrated Dengue Source Elimination Campaign around Poththapitiya GN market circle area with community participation."],
+                    images: ["", "", "", ""]
+                } : { activities: [], images: ["", "", "", ""] };
+            });
+        }
+
+        function normalizeYearData(raw) {
+            return Array.from({length: 12}, (_, i) => {
+                const m = (raw && raw[i]) ? raw[i] : {};
+                const acts = Array.isArray(m.activities) ? m.activities.filter(Boolean) : [];
+                const imgs = Array.isArray(m.images)
+                    ? [m.images[0] || "", m.images[1] || "", m.images[2] || "", m.images[3] || ""]
+                    : ["", "", "", ""];
+                return { activities: acts, images: imgs };
+            });
+        }
+
+        let currentYearData = createBaselineData();
         let currentUploadedImages = ["", "", "", ""];
+
+        function safeLocalSave(year, data) {
+            try {
+                localStorage.setItem(`phi_special_diary_local_${year}`, JSON.stringify(data));
+            } catch (e) {
+                console.warn("LocalStorage full, skipping local cache:", e);
+            }
+        }
 
         function onFilterChange() {
             const year = document.getElementById('sel-year').value;
@@ -317,11 +338,7 @@ body.only-mode button:has(.fa-trash),body.only-mode button:has(.fa-trash-can),bo
             if (isCloudActive) {
                 cloudDb.ref(`special_diary_v2/${year}`).once('value').then((snapshot) => {
                     let data = snapshot.val();
-                    if (data) {
-                        currentYearData = data;
-                    } else {
-                        currentYearData = [...localBaselineData];
-                    }
+                    currentYearData = data ? normalizeYearData(data) : createBaselineData();
                     renderDataUI(monthIdx, year);
                 }).catch((err) => {
                     console.error(err);
@@ -335,22 +352,25 @@ body.only-mode button:has(.fa-trash),body.only-mode button:has(.fa-trash-can),bo
         }
 
         function loadLocalCacheStorage(year) {
-            let localStore = JSON.parse(localStorage.getItem(`phi_special_diary_local_${year}`));
-            if (localStore) {
-                currentYearData = localStore;
-            } else {
-                currentYearData = [...localBaselineData];
+            try {
+                let localStore = JSON.parse(localStorage.getItem(`phi_special_diary_local_${year}`));
+                currentYearData = localStore ? normalizeYearData(localStore) : createBaselineData();
+            } catch (e) {
+                currentYearData = createBaselineData();
             }
         }
 
         function renderDataUI(monthIdx, year) {
             const monthRecord = currentYearData[monthIdx] || { activities: [], images: ["", "", "", ""] };
+            if (!Array.isArray(monthRecord.activities)) monthRecord.activities = [];
+            if (!Array.isArray(monthRecord.images)) monthRecord.images = ["", "", "", ""];
+
             currentUploadedImages = [...monthRecord.images];
 
             document.getElementById('lbl-context').innerText = `${MONTH_NAMES[monthIdx].toUpperCase()} ${year} SPECIAL FIELD DAIRY`;
 
             let bulletHtml = '';
-            if(monthRecord.activities.length === 0) {
+            if (monthRecord.activities.length === 0) {
                 bulletHtml = `
                 <div class="text-center py-8 text-slate-300">
                     <i class="fa-solid fa-calendar-minus text-3xl mb-1"></i>
@@ -370,12 +390,12 @@ body.only-mode button:has(.fa-trash),body.only-mode button:has(.fa-trash-can),bo
             }
             document.getElementById('bullet-list-display-container').innerHTML = bulletHtml;
 
-            for(let i=0; i<4; i++) {
+            for (let i = 0; i < 4; i++) {
                 let imgElement = document.getElementById(`prev-img-${i}`);
                 let iconElement = document.getElementById(`prev-icon-${i}`);
                 let savedSrc = monthRecord.images[i];
 
-                if(savedSrc && savedSrc !== "") {
+                if (savedSrc && savedSrc !== "") {
                     imgElement.src = savedSrc;
                     imgElement.classList.remove('hidden');
                     iconElement.classList.add('hidden');
@@ -395,15 +415,28 @@ body.only-mode button:has(.fa-trash),body.only-mode button:has(.fa-trash-can),bo
 
             const reader = new FileReader();
             reader.onload = function(e) {
-                let base64String = e.target.result;
-                currentUploadedImages[slotIdx] = base64String;
+                const img = new Image();
+                img.onload = function() {
+                    const canvas = document.createElement('canvas');
+                    const MAX_SIZE = 800;
+                    let w = img.width, h = img.height;
+                    if (w > h && w > MAX_SIZE) { h = Math.round(h * MAX_SIZE / w); w = MAX_SIZE; }
+                    else if (h > MAX_SIZE) { w = Math.round(w * MAX_SIZE / h); h = MAX_SIZE; }
+                    canvas.width = w;
+                    canvas.height = h;
+                    canvas.getContext('2d').drawImage(img, 0, 0, w, h);
 
-                let imgElement = document.getElementById(`prev-img-${slotIdx}`);
-                let iconElement = document.getElementById(`prev-icon-${slotIdx}`);
-                imgElement.src = base64String;
-                imgElement.classList.remove('hidden');
-                iconElement.classList.add('hidden');
-            }
+                    const compressedBase64 = canvas.toDataURL('image/jpeg', 0.7);
+                    currentUploadedImages[slotIdx] = compressedBase64;
+
+                    let imgElement = document.getElementById(`prev-img-${slotIdx}`);
+                    let iconElement = document.getElementById(`prev-icon-${slotIdx}`);
+                    imgElement.src = compressedBase64;
+                    imgElement.classList.remove('hidden');
+                    iconElement.classList.add('hidden');
+                };
+                img.src = e.target.result;
+            };
             reader.readAsDataURL(file);
         }
 
@@ -413,18 +446,25 @@ body.only-mode button:has(.fa-trash),body.only-mode button:has(.fa-trash-can),bo
             const textInput = document.getElementById('inp-special-text');
             const newLogText = textInput.value.trim();
 
-            if(!newLogText && currentUploadedImages.every(img => img === "")) {
+            if (!newLogText && currentUploadedImages.every(img => img === "")) {
                 alert("⚠️ Error: Please type an activity description or upload at least one image file node.");
                 return;
             }
 
-            if(newLogText !== "") {
+            if (!currentYearData[monthIdx]) {
+                currentYearData[monthIdx] = { activities: [], images: ["", "", "", ""] };
+            }
+            if (!Array.isArray(currentYearData[monthIdx].activities)) {
+                currentYearData[monthIdx].activities = [];
+            }
+
+            if (newLogText !== "") {
                 currentYearData[monthIdx].activities.push(newLogText);
             }
             
             currentYearData[monthIdx].images = [...currentUploadedImages];
 
-            localStorage.setItem(`phi_special_diary_local_${year}`, JSON.stringify(currentYearData));
+            safeLocalSave(year, currentYearData);
 
             if (isCloudActive) {
                 cloudDb.ref(`special_diary_v2/${year}`).set(currentYearData).then(() => {
@@ -448,8 +488,10 @@ body.only-mode button:has(.fa-trash),body.only-mode button:has(.fa-trash-can),bo
             const year = document.getElementById('sel-year').value;
             const monthIdx = parseInt(document.getElementById('sel-month').value);
             
-            currentYearData[monthIdx].activities.splice(idx, 1);
-            localStorage.setItem(`phi_special_diary_local_${year}`, JSON.stringify(currentYearData));
+            if (currentYearData[monthIdx] && Array.isArray(currentYearData[monthIdx].activities)) {
+                currentYearData[monthIdx].activities.splice(idx, 1);
+            }
+            safeLocalSave(year, currentYearData);
 
             if (isCloudActive) {
                 cloudDb.ref(`special_diary_v2/${year}`).set(currentYearData).then(() => {
@@ -461,12 +503,12 @@ body.only-mode button:has(.fa-trash),body.only-mode button:has(.fa-trash-can),bo
         }
 
         function clearCurrentMonthLogs() {
-            if(confirm("Are you absolutely sure you want to wipe out all logged text and image entries for this month?")) {
+            if (confirm("Are you absolutely sure you want to wipe out all logged text and image entries for this month?")) {
                 const year = document.getElementById('sel-year').value;
                 const monthIdx = parseInt(document.getElementById('sel-month').value);
                 
                 currentYearData[monthIdx] = { activities: [], images: ["", "", "", ""] };
-                localStorage.setItem(`phi_special_diary_local_${year}`, JSON.stringify(currentYearData));
+                safeLocalSave(year, currentYearData);
 
                 if (isCloudActive) {
                     cloudDb.ref(`special_diary_v2/${year}`).set(currentYearData).then(() => {
@@ -488,8 +530,8 @@ body.only-mode button:has(.fa-trash),body.only-mode button:has(.fa-trash-can),bo
                 targetYear = targetYear - 1;
             }
 
-            if(document.getElementById('sel-year')) document.getElementById('sel-year').value = targetYear.toString();
-            if(document.getElementById('sel-month')) document.getElementById('sel-month').value = previousMonthIdx.toString();
+            if (document.getElementById('sel-year')) document.getElementById('sel-year').value = targetYear.toString();
+            if (document.getElementById('sel-month')) document.getElementById('sel-month').value = previousMonthIdx.toString();
 
             onFilterChange();
         };
